@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tradescope
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm ci --prefix client && npm ci --prefix server && npm run build --prefix client
+    startCommand: npm start --prefix server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"

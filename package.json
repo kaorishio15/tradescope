@@ -1,0 +1,16 @@
+{
+  "name": "tradescope",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "test": "npm run test --prefix server",
+    "build": "npm run build --prefix client",
+    "start": "npm run start --prefix server",
+    "db:init": "npm run seed --prefix server",
+    "typecheck": "npm run typecheck --prefix server && npm run build --prefix client"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
