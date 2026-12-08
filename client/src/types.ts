@@ -24,6 +24,7 @@ export type {
   SectorList,
   SectorPerformance,
   SqlCard,
+  StockChartPoint,
   StockDetail,
   VolatilityResult,
   VolumeAnomalies,

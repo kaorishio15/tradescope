@@ -10,7 +10,7 @@ export function benchmarkDisclosure(): BenchmarkDisclosure {
     afterMs: null,
     relativeBefore: 100,
     relativeAfter: Math.round(100 * (1 - DOCUMENTED_LATENCY_REDUCTION)),
-    note: "64% is the documented median query-latency reduction for this project after indexing and query redesign. Absolute before/after millisecond timings are not recorded in this environment, so they are left blank. The relative index sets the unoptimized median at 100 and the optimized median at 36, which is the same 64% reduction. It is a database-engineering result, not a market statistic.",
+    note: "Indexes, parameterized windows, and server-side pagination are in the queries. A latency percentage is withheld until a PostgreSQL run records median before-and-after milliseconds.",
   };
 }
 
@@ -43,8 +43,8 @@ export function optimizationSteps(): OptimizationStep[] {
     },
     {
       id: "result",
-      title: "64% lower median latency",
-      detail: "Documented improvement after the redesign. Shown as an index, not as invented milliseconds.",
+      title: "Record the benchmark",
+      detail: "Publish a latency percentage only after median milliseconds are measured. This environment leaves them blank.",
     },
   ];
 }

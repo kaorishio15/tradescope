@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { withQuery } from "../api/client";
-import { seriesColor, upColor } from "../components/charts/chartTheme";
-import { StockChart } from "../components/charts/StockChart";
+import { CandleChart } from "../components/charts/CandleChart";
 import { VolumeChart } from "../components/charts/VolumeChart";
 import { DateRangePicker } from "../components/controls/DateRangePicker";
+import { CopyLinkButton } from "../components/ui/CopyLinkButton";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingSkeleton } from "../components/ui/LoadingSkeleton";
 import { useMarket } from "../context/MarketContext";
+import { downloadCsv } from "../csv";
 import { formatCompact, formatPercent, formatPrice, toneClass } from "../format";
 import { useApi } from "../hooks/useApi";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useRangeState } from "../hooks/useRangeState";
+import { useWatchlist } from "../hooks/useWatchlist";
 import type { PerformanceMetrics, StockDetail, VolumeAnomalies } from "../types";
 
 const EXPLAIN: { key: keyof PerformanceMetrics; label: string; note: string; kind: "percent" | "volume" | "price" }[] = [
@@ -37,8 +39,8 @@ export default function StockDetailPage() {
   usePageTitle(ticker || "Stock");
   const { meta } = useMarket();
   const range = useRangeState("1Y");
+  const watchlist = useWatchlist();
   const [panel, setPanel] = useState<Panel>("price");
-  const [closeOn, setCloseOn] = useState(true);
   const [ma20On, setMa20On] = useState(true);
   const [ma50On, setMa50On] = useState(false);
   const [threshold, setThreshold] = useState(2);
@@ -48,11 +50,8 @@ export default function StockDetailPage() {
     ticker ? withQuery(`/api/stocks/${ticker}/volume-anomalies`, { ...range.params, threshold: debouncedThreshold, window: 20 }) : null,
   );
 
-  const lines = [
-    closeOn ? { key: "close", name: "Close", color: seriesColor } : null,
-    ma20On ? { key: "ma20", name: "20-day average", color: upColor } : null,
-    ma50On ? { key: "ma50", name: "50-day average", color: "#F5C16C" } : null,
-  ].filter((line): line is { key: string; name: string; color: string } => line !== null);
+  const watching = watchlist.has(ticker);
+  const intervalLabel = detail.data?.chart.interval === "month" ? "Monthly" : detail.data?.chart.interval === "week" ? "Weekly" : "Daily";
 
   return (
     <div className="space-y-3">
@@ -71,6 +70,12 @@ export default function StockDetailPage() {
                 Close on {detail.data.company.lastDate}: <span className="num text-ink">{formatPrice(detail.data.company.lastPrice)}</span>{" "}
                 <span className={`num ${toneClass(detail.data.company.changePercent)}`}>{formatPercent(detail.data.company.changePercent)}</span>
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className={`btn ${watching ? "btn-on" : ""}`} onClick={() => watchlist.toggle(ticker)}>
+                {watching ? "In watchlist" : "Add to watchlist"}
+              </button>
+              <CopyLinkButton />
             </div>
             <DateRangePicker
               preset={range.preset}
@@ -105,28 +110,39 @@ export default function StockDetailPage() {
           {panel === "price" ? (
             <section className="card p-4" role="tabpanel">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-base font-semibold">Historical price</h2>
-                <div className="flex flex-wrap gap-3 text-sm">
-                  <Toggle label="Close price" checked={closeOn} onChange={setCloseOn} />
+                <div>
+                  <h2 className="text-base font-semibold">{intervalLabel} OHLC</h2>
+                  <p className="mt-1 text-xs text-muted">Open is the first session in each bar. Close is the last. High and low are the extremes.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
                   <Toggle label="20-day moving average" checked={ma20On} onChange={setMa20On} />
                   <Toggle label="50-day moving average" checked={ma50On} onChange={setMa50On} />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      downloadCsv(
+                        `${ticker}-${detail.data?.chart.interval ?? "bars"}.csv`,
+                        detail.data?.chart.points.map((point) => ({
+                          date: point.date,
+                          open: point.open,
+                          high: point.high,
+                          low: point.low,
+                          close: point.close,
+                          volume: point.volume,
+                          ma20: point.ma20,
+                          ma50: point.ma50,
+                          ma200: point.ma200,
+                        })) ?? [],
+                      )
+                    }
+                  >
+                    Export CSV
+                  </button>
                 </div>
               </div>
               <div className="mt-3">
-                {lines.length === 0 ? (
-                  <p className="py-16 text-center text-sm text-muted">Turn on at least one series.</p>
-                ) : (
-                  <StockChart
-                    data={detail.data.chart.points.map((point) => ({
-                      date: point.date,
-                      close: point.close,
-                      ma20: point.ma20,
-                      ma50: point.ma50,
-                    }))}
-                    lines={lines}
-                    unit="usd"
-                  />
-                )}
+                <CandleChart points={detail.data.chart.points} showMa20={ma20On} showMa50={ma50On} />
               </div>
             </section>
           ) : null}

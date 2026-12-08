@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { withQuery } from "../api/client";
 import { AnalyticsCard } from "../components/analytics/AnalyticsCard";
 import { DatabaseDiagram } from "../components/analytics/DatabaseDiagram";
@@ -15,13 +14,14 @@ import { formatPercent, formatPrice, toneClass } from "../format";
 import { useApi } from "../hooks/useApi";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useRangeState } from "../hooks/useRangeState";
+import { useSearchField } from "../hooks/useSearchState";
 import type { MovingAverageResult, QueryCatalog, RankingsResult, SectorList, VolatilityResult, VolumeAnomalies } from "../types";
 
 export default function AnalyticsPage() {
   usePageTitle("Analytics");
   const { companies, meta } = useMarket();
   const range = useRangeState("1Y");
-  const [ticker, setTicker] = useState("AAPL");
+  const [ticker, setTicker] = useSearchField("ticker", "AAPL");
   const moving = useApi<MovingAverageResult>(withQuery("/api/analytics/moving-average", { ticker, ...range.params }));
   const volatility = useApi<VolatilityResult>(withQuery("/api/analytics/volatility", { ticker, window: 20, ...range.params }));
   const anomalies = useApi<VolumeAnomalies>(withQuery("/api/analytics/volume-anomalies", { ticker, threshold: 2, window: 20, ...range.params }));

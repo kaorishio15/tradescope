@@ -125,6 +125,9 @@ export interface MarketSeries {
 
 export interface StockChartPoint {
   date: string;
+  open: number;
+  high: number;
+  low: number;
   close: number;
   ma20: number | null;
   ma50: number | null;

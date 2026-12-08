@@ -55,6 +55,16 @@ test("comparison rebases every series to 100 and anomalies use the threshold", (
   }
 });
 
+test("stock bars keep open, high, low, and close after aggregation", () => {
+  const detail = engine.stock("AAPL", { preset: "5Y" });
+  assert.ok(detail.chart.points.length > 10);
+  for (const point of detail.chart.points) {
+    assert.ok(point.high >= point.open && point.high >= point.close);
+    assert.ok(point.low <= point.open && point.low <= point.close);
+    assert.ok(point.low <= point.high);
+  }
+});
+
 test("price pagination does not materialize the whole table for the first page", () => {
   const page = engine.prices({
     page: 1,

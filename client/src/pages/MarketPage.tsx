@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { withQuery } from "../api/client";
 import { seriesColor } from "../components/charts/chartTheme";
 import { StockChart } from "../components/charts/StockChart";
@@ -8,20 +7,22 @@ import { PerformanceTable } from "../components/data/PerformanceTable";
 import { PriceBrowser } from "../components/data/PriceBrowser";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingSkeleton } from "../components/ui/LoadingSkeleton";
+import { CopyLinkButton } from "../components/ui/CopyLinkButton";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useMarket } from "../context/MarketContext";
 import { useApi } from "../hooks/useApi";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useRangeState } from "../hooks/useRangeState";
+import { useSearchChoice, useSearchField } from "../hooks/useSearchState";
 import type { ChartMetric, MarketOverview, MarketSeries } from "../types";
 
 export default function MarketPage() {
   usePageTitle("Market Overview");
   const { meta, companies } = useMarket();
   const range = useRangeState("1Y");
-  const [sector, setSector] = useState("");
-  const [ticker, setTicker] = useState("");
-  const [metric, setMetric] = useState<ChartMetric>("return");
+  const [sector, setSector] = useSearchField("sector");
+  const [ticker, setTicker] = useSearchField("ticker");
+  const [metric, setMetric] = useSearchChoice<ChartMetric>("metric", "return", ["price", "return", "volume"]);
   const overview = useApi<MarketOverview>(withQuery("/api/market/overview", { ...range.params, sector: sector || undefined }));
   const series = useApi<MarketSeries>(
     withQuery("/api/market/series", {
@@ -38,12 +39,15 @@ export default function MarketPage() {
         title="Market Overview"
         subtitle="Cross-sectional returns, volatility, and a server-paged price tape."
         actions={
+          <>
+          <CopyLinkButton />
           <select className="field w-56" aria-label="Sector" value={sector} onChange={(event) => setSector(event.target.value)}>
             <option value="">All sectors</option>
             {meta?.sectors.map((item) => (
               <option key={item.slug} value={item.slug}>{item.name}</option>
             ))}
           </select>
+          </>
         }
       />
       <DateRangePicker

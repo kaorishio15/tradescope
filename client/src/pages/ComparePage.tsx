@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { withQuery } from "../api/client";
 import { ComparisonChart } from "../components/charts/ComparisonChart";
@@ -7,31 +7,55 @@ import { DateRangePicker } from "../components/controls/DateRangePicker";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingSkeleton } from "../components/ui/LoadingSkeleton";
+import { CopyLinkButton } from "../components/ui/CopyLinkButton";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useMarket } from "../context/MarketContext";
+import { downloadCsv, percentPoints } from "../csv";
 import { formatCompact, formatPercent, formatPrice, toneClass } from "../format";
 import { useApi } from "../hooks/useApi";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useRangeState } from "../hooks/useRangeState";
+import { readSavedComparison, writeSavedComparison } from "../hooks/useWatchlist";
 import type { ComparisonResult } from "../types";
 
 export default function ComparePage() {
   usePageTitle("Compare");
   const { companies, meta } = useMarket();
   const [params, setParams] = useSearchParams();
-  const initial = (params.get("tickers") ?? "AAPL,MSFT,NVDA").split(",").map((item) => item.trim().toUpperCase()).filter(Boolean).slice(0, 4);
-  const [tickers, setTickers] = useState<string[]>(initial.length >= 2 ? initial : ["AAPL", "MSFT", "NVDA"]);
+  const tickers = useMemo(() => parseTickers(params.get("tickers") ?? readSavedComparison() ?? "AAPL,MSFT,NVDA"), [params]);
   const range = useRangeState("1Y");
+  const tickerKey = tickers.join(",");
   const path = useMemo(
-    () => (tickers.length >= 2 ? withQuery("/api/compare", { tickers: tickers.join(","), ...range.params }) : null),
-    [tickers, range.params],
+    () => (tickers.length >= 2 ? withQuery("/api/compare", { tickers: tickerKey, ...range.params }) : null),
+    [tickerKey, range.params, tickers.length],
   );
   const query = useApi<ComparisonResult>(path);
 
+  useEffect(() => {
+    if (!tickerKey) return;
+    writeSavedComparison(tickers);
+    if (params.get("tickers") === tickerKey) return;
+    setParams(
+      (current) => {
+        const copy = new URLSearchParams(current);
+        copy.set("tickers", tickerKey);
+        return copy;
+      },
+      { replace: true },
+    );
+  }, [params, setParams, tickerKey, tickers]);
+
   function update(next: string[]) {
-    const unique = [...new Set(next)].slice(0, 4);
-    setTickers(unique);
-    setParams(unique.length ? { tickers: unique.join(",") } : {});
+    const unique = parseTickers(next.join(","));
+    setParams(
+      (current) => {
+        const copy = new URLSearchParams(current);
+        if (unique.length) copy.set("tickers", unique.join(","));
+        else copy.delete("tickers");
+        return copy;
+      },
+      { replace: true },
+    );
   }
 
   return (
@@ -39,6 +63,7 @@ export default function ComparePage() {
       <PageHeader
         title="Compare"
         subtitle="Normalized price performance starts each company at 100 so different share prices can be compared."
+        actions={<CopyLinkButton />}
       />
       <DateRangePicker
         preset={range.preset}
@@ -91,6 +116,30 @@ export default function ComparePage() {
             </div>
           </section>
           <section className="card overflow-x-auto">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+              <h2 className="text-base font-semibold">Comparison stats</h2>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  downloadCsv(
+                    `compare-${tickerKey.replaceAll(",", "-")}.csv`,
+                    (query.data?.stats ?? []).map((stat) => ({
+                      ticker: stat.ticker,
+                      company: stat.companyName,
+                      sector: stat.sector,
+                      last_price: stat.lastPrice,
+                      total_return_pct: percentPoints(stat.totalReturn),
+                      volatility_pct: percentPoints(stat.volatility),
+                      average_volume: stat.averageVolume,
+                      max_drawdown_pct: percentPoints(stat.maxDrawdown),
+                    })),
+                  )
+                }
+              >
+                Export CSV
+              </button>
+            </div>
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.06em] text-muted">
@@ -123,4 +172,8 @@ export default function ComparePage() {
       ) : null}
     </div>
   );
+}
+
+function parseTickers(value: string): string[] {
+  return [...new Set(value.split(",").map((item) => item.trim().toUpperCase()).filter((item) => /^[A-Z]{1,5}$/.test(item)))].slice(0, 4);
 }

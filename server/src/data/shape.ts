@@ -80,6 +80,9 @@ export function downsampleStock(
 
   return buckets.map((item) => ({
     date: formatYmd(item.ymd),
+    open: item.open,
+    high: item.high,
+    low: item.low,
     close: item.close,
     volume: Math.round(item.volume),
     ma20: finite(item.ma20),

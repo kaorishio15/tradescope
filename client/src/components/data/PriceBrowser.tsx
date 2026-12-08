@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { withQuery } from "../../api/client";
 import { useMarket } from "../../context/MarketContext";
+import { downloadCsv } from "../../csv";
 import { formatInteger, formatPrice, formatDisplayDate } from "../../format";
 import { useApi } from "../../hooks/useApi";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -146,6 +147,28 @@ export function PriceBrowser({ ticker }: { ticker?: string }) {
               Showing {formatInteger(start)}–{formatInteger(end)} of {formatInteger(query.data.total)}
             </p>
             <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn h-8"
+                onClick={() =>
+                  downloadCsv(
+                    `prices-page-${query.data?.page ?? page}.csv`,
+                    (query.data?.rows ?? []).map((row) => ({
+                      date: row.date,
+                      ticker: row.ticker,
+                      company: row.companyName,
+                      sector: row.sector,
+                      open: row.open,
+                      high: row.high,
+                      low: row.low,
+                      close: row.close,
+                      volume: row.volume,
+                    })),
+                  )
+                }
+              >
+                Export page
+              </button>
               <button type="button" className="btn h-8" disabled={page <= 1} onClick={() => setPage(1)}>
                 First
               </button>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { withQuery } from "../api/client";
 import { seriesColor } from "../components/charts/chartTheme";
@@ -9,13 +9,16 @@ import { DateRangePicker } from "../components/controls/DateRangePicker";
 import { ErrorState } from "../components/ui/ErrorState";
 import { LoadingSkeleton } from "../components/ui/LoadingSkeleton";
 import { MetricCard } from "../components/ui/MetricCard";
+import { CopyLinkButton } from "../components/ui/CopyLinkButton";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useMarket } from "../context/MarketContext";
 import { formatCompact, formatInteger, formatPercent, formatPrice, toneClass } from "../format";
 import { useApi } from "../hooks/useApi";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useRangeState } from "../hooks/useRangeState";
-import type { ChartMetric, MarketOverview, MarketSeries } from "../types";
+import { useSearchChoice, useSearchField, useTickerParam } from "../hooks/useSearchState";
+import { useWatchlist } from "../hooks/useWatchlist";
+import type { ChartMetric, CompanySummary, MarketOverview, MarketSeries } from "../types";
 
 const METRICS: { id: ChartMetric; label: string }[] = [
   { id: "price", label: "Price" },
@@ -28,9 +31,10 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const { meta, companies } = useMarket();
   const range = useRangeState("1Y");
-  const [sector, setSector] = useState("");
-  const [ticker, setTicker] = useState("AAPL");
-  const [metric, setMetric] = useState<ChartMetric>("price");
+  const [sector, setSector] = useSearchField("sector");
+  const [ticker, setTicker] = useTickerParam("AAPL");
+  const [metric, setMetric] = useSearchChoice<ChartMetric>("metric", "price", ["price", "return", "volume"]);
+  const watchlist = useWatchlist();
 
   useEffect(() => {
     if (!sector || !companies || !ticker) return;
@@ -61,14 +65,17 @@ export default function DashboardPage() {
           title="Workspace"
           subtitle="Price action, movers, and the names in view."
           actions={
-            <select className="field w-56" value={sector} aria-label="Sector filter" onChange={(event) => setSector(event.target.value)}>
-              <option value="">All sectors</option>
-              {meta?.sectors.map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+            <>
+              <CopyLinkButton />
+              <select className="field w-56" value={sector} aria-label="Sector filter" onChange={(event) => setSector(event.target.value)}>
+                <option value="">All sectors</option>
+                {meta?.sectors.map((item) => (
+                  <option key={item.slug} value={item.slug}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </>
           }
         />
         <DateRangePicker
@@ -176,37 +183,13 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section className="card flex flex-col p-4 lg:col-span-4">
-        <h2 className="text-base font-semibold text-ink">Universe</h2>
-        <p className="mt-1 text-xs text-muted">Search, or open a name in this sector.</p>
-        <div className="mt-3">
-          <CompanySelector
-            companies={companies ?? []}
-            placeholder="Search companies or tickers..."
-            onSelect={(company) => navigate(`/stocks/${company.ticker}`)}
-          />
-        </div>
-        <ul className="mt-3 divide-y divide-line">
-          {tape.map((company) => (
-            <li key={company.ticker}>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-3 py-2 text-left hover:text-accent"
-                onClick={() => navigate(`/stocks/${company.ticker}`)}
-              >
-                <span>
-                  <span className="num text-xs text-accent">{company.ticker}</span>
-                  <span className="mt-0.5 block text-sm text-ink">{company.companyName}</span>
-                </span>
-                <span className="text-right">
-                  <span className="num block text-sm text-ink">{formatPrice(company.lastPrice)}</span>
-                  <span className={`num text-xs ${toneClass(company.changePercent)}`}>{formatPercent(company.changePercent)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <WatchlistCard
+        companies={companies ?? []}
+        saved={watchlist.tickers}
+        fallback={tape}
+        onOpen={(symbol) => navigate(`/stocks/${symbol}`)}
+        onRemove={watchlist.remove}
+      />
 
       {overview.data ? (
         <>
@@ -215,6 +198,57 @@ export default function DashboardPage() {
         </>
       ) : null}
     </div>
+  );
+}
+
+function WatchlistCard({
+  companies,
+  saved,
+  fallback,
+  onOpen,
+  onRemove,
+}: {
+  companies: CompanySummary[];
+  saved: string[];
+  fallback: CompanySummary[];
+  onOpen: (ticker: string) => void;
+  onRemove: (ticker: string) => void;
+}) {
+  const byTicker = new Map(companies.map((company) => [company.ticker, company]));
+  const rows = saved.map((ticker) => byTicker.get(ticker)).filter((company): company is CompanySummary => Boolean(company));
+  const showingSaved = rows.length > 0;
+  const visible = showingSaved ? rows : fallback;
+  return (
+    <section className="card flex flex-col p-4 lg:col-span-4">
+      <h2 className="text-base font-semibold text-ink">{showingSaved ? "Watchlist" : "Session movers"}</h2>
+      <p className="mt-1 text-xs text-muted">
+        {showingSaved ? "Saved in this browser. Open a name to add or remove it." : "Save a name from its stock page. These are the largest session moves until then."}
+      </p>
+      <div className="mt-3">
+        <CompanySelector companies={companies} placeholder="Search companies or tickers..." onSelect={(company) => onOpen(company.ticker)} />
+      </div>
+      <ul className="mt-3 divide-y divide-line">
+        {visible.map((company) => (
+          <li key={company.ticker} className="flex items-center gap-2">
+            <button type="button" className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2 text-left hover:text-accent" onClick={() => onOpen(company.ticker)}>
+              <span className="min-w-0">
+                <span className="num text-xs text-accent">{company.ticker}</span>
+                <span className="mt-0.5 block truncate text-sm text-ink">{company.companyName}</span>
+              </span>
+              <span className="text-right">
+                <span className="num block text-sm text-ink">{formatPrice(company.lastPrice)}</span>
+                <span className={`num text-xs ${toneClass(company.changePercent)}`}>{formatPercent(company.changePercent)}</span>
+              </span>
+            </button>
+            {showingSaved ? (
+              <button type="button" className="text-xs text-muted hover:text-ink" onClick={() => onRemove(company.ticker)}>
+                Remove
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
