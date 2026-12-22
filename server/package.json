@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "seed": "tsx src/scripts/seed.ts",
-    "test": "tsx --test src/data/math.test.ts src/data/dataset.test.ts src/http/serveClient.test.ts",
+    "test": "tsx --test src/data/math.test.ts src/data/dataset.test.ts src/data/market.test.ts src/http/serveClient.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

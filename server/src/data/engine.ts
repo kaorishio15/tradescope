@@ -57,12 +57,29 @@ export interface PriceInput {
 const VOLUME_EXPLANATION =
   "Volume anomalies identify trading days where volume significantly exceeds the historical rolling average.";
 
+function lastListedIndex(series: { close: Float64Array }, index: number): number {
+  for (let i = index; i >= 0; i -= 1) {
+    if (Number.isFinite(series.close[i])) return i;
+  }
+  return index;
+}
+
+function firstListedClose(series: { close: Float64Array }, start: number, end: number): number | null {
+  for (let i = start; i <= end; i += 1) {
+    const close = series.close[i];
+    if (close !== undefined && Number.isFinite(close) && close > 0) return close;
+  }
+  return null;
+}
+
 function quote(dataset: Dataset, company: CompanyRecord, index: number): CompanySummary {
   const series = dataset.series[company.index];
   const metrics = dataset.metrics[company.index];
   if (!series || !metrics) throw new HttpError(500, "Missing price series");
-  const lastPrice = series.close[index] ?? 0;
-  const previous = index > 0 ? (series.close[index - 1] ?? lastPrice) : lastPrice;
+  const listed = lastListedIndex(series, index);
+  const lastPrice = series.close[listed] ?? 0;
+  const previousIndex = lastListedIndex(series, listed - 1);
+  const previous = previousIndex >= 0 && Number.isFinite(series.close[previousIndex]) ? (series.close[previousIndex] ?? lastPrice) : lastPrice;
   return {
     companyId: company.companyId,
     ticker: company.ticker,
@@ -72,9 +89,9 @@ function quote(dataset: Dataset, company: CompanyRecord, index: number): Company
     industry: company.industry,
     marketCap: company.marketCap,
     lastPrice,
-    lastDate: dateAt(dataset, index),
+    lastDate: dateAt(dataset, listed),
     change: lastPrice - previous,
-    changePercent: finiteOrNull(metrics.dailyReturn[index]) ?? 0,
+    changePercent: finiteOrNull(metrics.dailyReturn[listed]) ?? 0,
   };
 }
 
@@ -163,7 +180,11 @@ function metricsAt(dataset: Dataset, company: CompanyRecord, range: ResolvedRang
 function priorAverage(volume: Float64Array, index: number, window: number): number | null {
   if (index < window) return null;
   let sum = 0;
-  for (let i = index - window; i < index; i += 1) sum += volume[i] ?? 0;
+  for (let i = index - window; i < index; i += 1) {
+    const shares = volume[i];
+    if (shares === undefined || !Number.isFinite(shares)) return null;
+    sum += shares;
+  }
   return sum / window;
 }
 
@@ -191,13 +212,21 @@ export function createSampleEngine(dataset: Dataset) {
 
   function meta(): DatasetMeta {
     return {
-      source: "sample",
-      sourceLabel: "Synthetic sample dataset",
+      source: dataset.kind,
+      sourceLabel: dataset.kind === "market" ? "Delayed daily market prices" : "Synthetic sample dataset",
       execution: "sample-engine",
       disclaimer:
-        "Prices, volumes, and market caps in this dataset are synthetic. They are shaped like daily OHLCV so the analytics can run without a market-data vendor. They are not official exchange history and are not investment advice.",
-      calendarNote: `Weekday sessions from ${formatYmd(dataset.calendar[0] ?? 0)} through ${formatYmd(dataset.calendar[last] ?? 0)}. Exchange holidays are not removed.`,
-      adjustmentNote: "The sample is generated already split-adjusted, so adjusted close equals close.",
+        dataset.kind === "market"
+          ? "Daily prices are delayed end-of-day bars from Yahoo Finance, adjusted for splits and dividends. The latest bar is the last completed session. Market caps are reference figures, not live quotes. Not investment advice."
+          : "Prices, volumes, and market caps in this dataset are synthetic. They are shaped like daily OHLCV so the analytics can run without a market-data vendor. They are not official exchange history and are not investment advice.",
+      calendarNote:
+        dataset.kind === "market"
+          ? `Completed sessions from ${formatYmd(dataset.calendar[0] ?? 0)} through ${formatYmd(dataset.calendar[last] ?? 0)}.`
+          : `Weekday sessions from ${formatYmd(dataset.calendar[0] ?? 0)} through ${formatYmd(dataset.calendar[last] ?? 0)}. Exchange holidays are not removed.`,
+      adjustmentNote:
+        dataset.kind === "market"
+          ? "Open, high, low, and close are scaled by adjusted close divided by close, so returns follow the split- and dividend-adjusted series."
+          : "The sample is generated already split-adjusted, so adjusted close equals close.",
       startDate: formatYmd(dataset.calendar[0] ?? 0),
       endDate: formatYmd(dataset.calendar[last] ?? 0),
       counts: {
@@ -284,16 +313,18 @@ export function createSampleEngine(dataset: Dataset) {
       const company = companyByTicker(dataset, ticker);
       const priceSeries = dataset.series[company.index];
       if (!priceSeries) throw new HttpError(500, "Missing price series");
-      const base = priceSeries.close[range.start] ?? 1;
+      const base = firstListedClose(priceSeries, range.start, range.end) ?? 1;
       const values = new Float64Array(dataset.calendar.length);
+      values.fill(Number.NaN);
       if (metric === "volume") {
-        for (let i = range.start; i <= range.end; i += 1) values[i] = priceSeries.volume[i] ?? 0;
+        for (let i = range.start; i <= range.end; i += 1) values[i] = priceSeries.volume[i] ?? Number.NaN;
       } else if (metric === "return") {
         for (let i = range.start; i <= range.end; i += 1) {
-          values[i] = ((priceSeries.close[i] ?? base) / base - 1) * 100;
+          const close = priceSeries.close[i];
+          values[i] = close !== undefined && Number.isFinite(close) ? (close / base - 1) * 100 : Number.NaN;
         }
       } else {
-        for (let i = range.start; i <= range.end; i += 1) values[i] = priceSeries.close[i] ?? 0;
+        for (let i = range.start; i <= range.end; i += 1) values[i] = priceSeries.close[i] ?? Number.NaN;
       }
       const points =
         metric === "volume"
@@ -401,9 +432,10 @@ export function createSampleEngine(dataset: Dataset) {
     let anomalyCount = 0;
     const daily: VolumeAnomalies["points"] = [];
     for (let i = range.start; i <= range.end; i += 1) {
+      const shares = seriesBars.volume[i];
+      if (shares === undefined || !Number.isFinite(shares)) continue;
       const average =
         window === 20 ? finiteOrNull(metricBars.avgVolume20[i]) : priorAverage(seriesBars.volume, i, window);
-      const shares = seriesBars.volume[i] ?? 0;
       const anomaly = average !== null && shares > average * threshold;
       if (anomaly) anomalyCount += 1;
       daily.push({
@@ -511,10 +543,12 @@ export function createSampleEngine(dataset: Dataset) {
     const series = companies.map((company) => {
       const bars = dataset.series[company.index];
       if (!bars) throw new HttpError(500, "Missing price series");
-      const base = bars.close[range.start] ?? 1;
+      const base = firstListedClose(bars, range.start, range.end) ?? 1;
       const values = new Float64Array(dataset.calendar.length);
+      values.fill(Number.NaN);
       for (let i = range.start; i <= range.end; i += 1) {
-        values[i] = ((bars.close[i] ?? base) / base) * 100;
+        const close = bars.close[i];
+        values[i] = close !== undefined && Number.isFinite(close) ? (close / base) * 100 : Number.NaN;
       }
       return {
         ticker: company.ticker,
@@ -533,9 +567,11 @@ export function createSampleEngine(dataset: Dataset) {
     if (!bars || !metrics) throw new HttpError(500, "Missing price series");
     const preview: MovingAverageRow[] = [];
     for (let i = range.end; i >= range.start && preview.length < 12; i -= 1) {
+      const close = bars.close[i];
+      if (close === undefined || !Number.isFinite(close)) continue;
       preview.push({
         date: dateAt(dataset, i),
-        close: bars.close[i] ?? 0,
+        close,
         ma20: finiteOrNull(metrics.ma20[i]),
         ma50: finiteOrNull(metrics.ma50[i]),
         ma200: finiteOrNull(metrics.ma200[i]),
@@ -645,77 +681,61 @@ export function createSampleEngine(dataset: Dataset) {
       start = resolved.start;
       end = resolved.end;
     }
-    const days = end - start + 1;
-    const total = companies.length * days;
     const offset = (input.page - 1) * input.pageSize;
     const rows = [];
+    const listed = (company: CompanyRecord, bar: number) => Number.isFinite(dataset.series[company.index]?.close[bar]);
 
     const numeric = input.sort === "open" || input.sort === "high" || input.sort === "low" || input.sort === "close" || input.sort === "volume";
-    if (!numeric && total > 0 && offset < total) {
+    const picked: Array<{ company: CompanyRecord; bar: number }> = [];
+    if (!numeric) {
       const byName = input.sort === "company";
       const grouped = input.sort === "ticker" || byName;
       const ordered = [...companies].sort((a, b) => {
         const base = byName ? a.companyName.localeCompare(b.companyName) : a.ticker.localeCompare(b.ticker);
         return input.dir === "asc" ? base : -base;
       });
-      if (!grouped) {
-        ordered.sort((a, b) => a.ticker.localeCompare(b.ticker));
-      }
-      const take = Math.min(input.pageSize, total - offset);
-      for (let position = offset; position < offset + take; position += 1) {
-        let company: CompanyRecord | undefined;
-        let bar = 0;
-        if (grouped) {
-          const owner = ordered[Math.floor(position / days)];
-          company = owner;
-          bar = input.dir === "asc" && input.sort === "trading_date" ? start + (position % days) : end - (position % days);
-          if (input.sort !== "trading_date") bar = end - (position % days);
-        } else if (input.dir === "asc") {
-          company = ordered[position % ordered.length];
-          bar = start + Math.floor(position / ordered.length);
-        } else {
-          company = ordered[position % ordered.length];
-          bar = end - Math.floor(position / ordered.length);
+      if (!grouped) ordered.sort((a, b) => a.ticker.localeCompare(b.ticker));
+      if (grouped) {
+        for (const company of ordered) {
+          for (let bar = end; bar >= start; bar -= 1) {
+            if (listed(company, bar)) picked.push({ company, bar });
+          }
         }
-        if (company) rows.push(priceRow(dataset, company, bar));
+      } else if (input.dir === "asc") {
+        for (let bar = start; bar <= end; bar += 1) {
+          for (const company of ordered) {
+            if (listed(company, bar)) picked.push({ company, bar });
+          }
+        }
+      } else {
+        for (let bar = end; bar >= start; bar -= 1) {
+          for (const company of ordered) {
+            if (listed(company, bar)) picked.push({ company, bar });
+          }
+        }
       }
-    } else if (numeric && total > 0) {
+    } else {
       const sign = input.dir === "asc" ? 1 : -1;
-      const comp = new Int16Array(total);
-      const bar = new Int32Array(total);
-      const val = new Float64Array(total);
-      let cursor = 0;
       for (const company of companies) {
         const series = dataset.series[company.index];
         if (!series) continue;
-        for (let i = start; i <= end; i += 1) {
-          comp[cursor] = company.index;
-          bar[cursor] = i;
-          if (input.sort === "open") val[cursor] = series.open[i] ?? 0;
-          else if (input.sort === "high") val[cursor] = series.high[i] ?? 0;
-          else if (input.sort === "low") val[cursor] = series.low[i] ?? 0;
-          else if (input.sort === "volume") val[cursor] = series.volume[i] ?? 0;
-          else val[cursor] = series.close[i] ?? 0;
-          cursor += 1;
+        for (let bar = start; bar <= end; bar += 1) {
+          if (listed(company, bar)) picked.push({ company, bar });
         }
       }
-      const order = Array.from({ length: cursor }, (_, index) => index);
-      order.sort((a, b) => {
-        const delta = ((val[a] ?? 0) - (val[b] ?? 0)) * sign;
+      picked.sort((a, b) => {
+        const leftSeries = dataset.series[a.company.index];
+        const rightSeries = dataset.series[b.company.index];
+        const field = input.sort === "open" ? "open" : input.sort === "high" ? "high" : input.sort === "low" ? "low" : input.sort === "volume" ? "volume" : "close";
+        const delta = ((leftSeries?.[field][a.bar] ?? 0) - (rightSeries?.[field][b.bar] ?? 0)) * sign;
         if (delta !== 0) return delta;
-        const left = dataset.companies[comp[a] ?? 0]?.ticker ?? "";
-        const right = dataset.companies[comp[b] ?? 0]?.ticker ?? "";
-        if (left !== right) return left < right ? -1 : 1;
-        return (bar[b] ?? 0) - (bar[a] ?? 0);
+        if (a.company.ticker !== b.company.ticker) return a.company.ticker < b.company.ticker ? -1 : 1;
+        return b.bar - a.bar;
       });
-      const take = Math.min(input.pageSize, Math.max(0, cursor - offset));
-      for (let i = 0; i < take; i += 1) {
-        const pointer = order[offset + i];
-        if (pointer === undefined) continue;
-        const company = dataset.companies[comp[pointer] ?? -1];
-        if (!company) continue;
-        rows.push(priceRow(dataset, company, bar[pointer] ?? 0));
-      }
+    }
+    const total = picked.length;
+    for (const item of picked.slice(offset, offset + input.pageSize)) {
+      rows.push(priceRow(dataset, item.company, item.bar));
     }
 
     return {
@@ -732,7 +752,9 @@ export function createSampleEngine(dataset: Dataset) {
   function catalog(): QueryCatalog {
     return {
       engine:
-        "Queries are defined as parameterized PostgreSQL. This process executes the same definitions in memory on the synthetic sample.",
+        dataset.kind === "market"
+          ? "Queries are defined as parameterized PostgreSQL. This process executes the same definitions in memory on the delayed daily prices."
+          : "Queries are defined as parameterized PostgreSQL. This process executes the same definitions in memory on the synthetic sample.",
       execution: "sample-engine",
       queries: [
         sqlCard("moving-average"),

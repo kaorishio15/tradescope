@@ -26,6 +26,7 @@ export interface MetricSeries {
 }
 
 export interface Dataset {
+  kind: "sample" | "market";
   calendar: Int32Array;
   companies: CompanyRecord[];
   series: PriceSeries[];
@@ -201,6 +202,7 @@ export function buildDataset(): Dataset {
   const totalRecords = priceRecords + dailyMetricRecords + companies.length + sectors.length + industries.size;
 
   return {
+    kind: "sample",
     calendar,
     companies,
     series,

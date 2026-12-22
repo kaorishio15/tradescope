@@ -6,3 +6,4 @@ dist/
 coverage/
 client/dist/
 server/dist/
+data/market-cache/

@@ -46,11 +46,25 @@ export function downsampleStock(
   for (let i = start; i <= end; i += 1) {
     const ymd = calendar[i] ?? 0;
     const key = intervalKey(ymd, interval);
-    const o = open[i] ?? 0;
-    const h = high[i] ?? 0;
-    const l = low[i] ?? 0;
-    const c = close[i] ?? 0;
-    const v = volume[i] ?? 0;
+    const o = open[i];
+    const h = high[i];
+    const l = low[i];
+    const c = close[i];
+    const v = volume[i];
+    if (
+      o === undefined ||
+      h === undefined ||
+      l === undefined ||
+      c === undefined ||
+      v === undefined ||
+      !Number.isFinite(o) ||
+      !Number.isFinite(h) ||
+      !Number.isFinite(l) ||
+      !Number.isFinite(c) ||
+      !Number.isFinite(v)
+    ) {
+      continue;
+    }
     if (!bucket || key !== current) {
       if (bucket) buckets.push(bucket);
       current = key;
@@ -101,19 +115,23 @@ export function downsampleValues(
   const points: ChartPoint[] = [];
   let current = Number.NaN;
   let ymd = 0;
-  let value = 0;
+  let value = Number.NaN;
 
   for (let i = start; i <= end; i += 1) {
     const day = calendar[i] ?? 0;
     const key = intervalKey(day, interval);
     if (key !== current) {
-      if (Number.isFinite(current)) points.push({ date: formatYmd(ymd), value });
+      if (Number.isFinite(value)) points.push({ date: formatYmd(ymd), value });
       current = key;
+      value = Number.NaN;
     }
-    ymd = day;
-    value = values[i] ?? 0;
+    const next = values[i];
+    if (next !== undefined && Number.isFinite(next)) {
+      ymd = day;
+      value = next;
+    }
   }
-  if (Number.isFinite(current)) points.push({ date: formatYmd(ymd), value });
+  if (Number.isFinite(value)) points.push({ date: formatYmd(ymd), value });
   return points;
 }
 

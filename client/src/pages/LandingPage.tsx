@@ -40,7 +40,7 @@ export default function LandingPage() {
               Read the tape. Leave the rest in a tab.
             </h1>
             <p className="mt-5 max-w-lg text-base leading-7 text-muted">
-              TradeScope is a dense analytics desk for historical prices, sector moves, and the queries behind them. The sample is synthetic daily data, not a live market and not investment advice.
+              TradeScope is a dense analytics desk for historical prices, sector moves, and the queries behind them. {meta?.disclaimer ?? "Prices are delayed or synthetic, and they are not investment advice."}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/dashboard" className="btn btn-primary h-11 px-4">Enter the workspace</Link>

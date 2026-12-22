@@ -308,7 +308,7 @@ export async function createPostgresRepository(connectionString: string): Promis
         sourceLabel: "PostgreSQL",
         execution: "postgresql",
         disclaimer:
-          "Analytics are computed in PostgreSQL from the loaded dataset. If that dataset was seeded by this project, prices are synthetic sample data, not official exchange history, and are not investment advice.",
+          "Analytics are computed in PostgreSQL from the prices stored in this database. Delayed market prices and the synthetic sample are both possible loads. Not investment advice.",
         calendarNote: "Trading dates are the distinct sessions stored in stock_prices.",
         adjustmentNote: "adjusted_close is stored on every price row. The sample seed sets it equal to close.",
         startDate: bound?.start_date ?? "",

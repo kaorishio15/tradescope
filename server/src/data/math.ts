@@ -23,15 +23,16 @@ export function sampleStdev(
 }
 
 export function mean(values: ArrayLike<number>, start: number, endInclusive: number): number | null {
-  const n = endInclusive - start + 1;
-  if (n <= 0) return null;
+  if (endInclusive < start) return null;
   let sum = 0;
+  let n = 0;
   for (let i = start; i <= endInclusive; i += 1) {
     const value = values[i];
-    if (value === undefined || !Number.isFinite(value)) return null;
+    if (value === undefined || !Number.isFinite(value)) continue;
     sum += value;
+    n += 1;
   }
-  return sum / n;
+  return n === 0 ? null : sum / n;
 }
 
 export function annualizedVolatility(dailyReturns: number[]): number | null {
@@ -40,13 +41,31 @@ export function annualizedVolatility(dailyReturns: number[]): number | null {
   return sd === null ? null : sd * Math.sqrt(252);
 }
 
+function listedSpan(closes: ArrayLike<number>, start: number, endInclusive: number): { first: number; last: number } | null {
+  let first = -1;
+  let last = -1;
+  for (let i = start; i <= endInclusive; i += 1) {
+    const close = closes[i];
+    if (close === undefined || !Number.isFinite(close) || close <= 0) {
+      if (first >= 0) return null;
+      continue;
+    }
+    if (first < 0) first = i;
+    last = i;
+  }
+  if (first < 0 || last < 0) return null;
+  return { first, last };
+}
+
 export function maxDrawdown(closes: ArrayLike<number>, start: number, endInclusive: number): number | null {
   if (endInclusive < start) return null;
-  const first = closes[start];
-  if (first === undefined || !Number.isFinite(first) || first <= 0) return null;
-  let peak = first;
+  const span = listedSpan(closes, start, endInclusive);
+  if (!span) return null;
+  const opening = closes[span.first];
+  if (opening === undefined || !Number.isFinite(opening) || opening <= 0) return null;
+  let peak = opening;
   let worst = 0;
-  for (let i = start; i <= endInclusive; i += 1) {
+  for (let i = span.first; i <= span.last; i += 1) {
     const close = closes[i];
     if (close === undefined || !Number.isFinite(close) || close <= 0) return null;
     if (close > peak) peak = close;
@@ -57,8 +76,10 @@ export function maxDrawdown(closes: ArrayLike<number>, start: number, endInclusi
 }
 
 export function totalReturn(closes: ArrayLike<number>, start: number, endInclusive: number): number | null {
-  const first = closes[start];
-  const last = closes[endInclusive];
+  const span = listedSpan(closes, start, endInclusive);
+  if (!span) return null;
+  const first = closes[span.first];
+  const last = closes[span.last];
   if (
     first === undefined ||
     last === undefined ||

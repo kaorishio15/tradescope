@@ -6,6 +6,7 @@ import pg from "pg";
 import { SECTOR_ORDER } from "../data/companies";
 import { formatYmd } from "../data/calendar";
 import { buildDataset } from "../data/generate";
+import { loadMarketDataset } from "../data/marketCache";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 dotenv.config({ path: path.join(root, ".env") });
@@ -33,7 +34,12 @@ async function insertBatch(
 
 async function main(): Promise<void> {
   const schema = fs.readFileSync(path.join(root, "db", "schema.sql"), "utf8");
-  const dataset = buildDataset();
+  const dataset =
+    process.env.MARKET_DATA?.trim().toLowerCase() === "sample" ? buildDataset() : await loadMarketDataset().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`Market download failed (${message}). Seeding the synthetic sample.`);
+      return buildDataset();
+    });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -126,12 +132,14 @@ async function main(): Promise<void> {
       const metrics = dataset.metrics[company.index];
       if (!series || !metrics) continue;
       for (let i = 0; i < dataset.calendar.length; i += 1) {
+        const close = series.close[i];
+        if (close === undefined || !Number.isFinite(close)) continue;
         companyIds.push(company.companyId);
         dates.push(formatYmd(dataset.calendar[i] ?? 0));
-        opens.push(series.open[i] ?? 0);
-        highs.push(series.high[i] ?? 0);
-        lows.push(series.low[i] ?? 0);
-        closes.push(series.close[i] ?? 0);
+        opens.push(series.open[i] ?? close);
+        highs.push(series.high[i] ?? close);
+        lows.push(series.low[i] ?? close);
+        closes.push(close);
         volumes.push(Math.round(series.volume[i] ?? 0));
         returns.push(finiteOrNull(metrics.dailyReturn[i] ?? Number.NaN));
         ma20.push(finiteOrNull(metrics.ma20[i] ?? Number.NaN));

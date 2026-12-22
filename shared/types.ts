@@ -1,4 +1,4 @@
-export type DataSource = "sample" | "postgres";
+export type DataSource = "sample" | "market" | "postgres";
 
 export type QueryExecution = "sample-engine" | "postgresql";
 
